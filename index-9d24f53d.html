@@ -1,0 +1,1018 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12100f">
+<title>Live autotune</title>
+<style>
+  :root { --ink:#f3efec; --ink2:#a49d98; --bg:#12100f; --panel:#1d1a18; --line:#332e2b; --teal:#73a89a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); }
+  body { font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    padding:18px 16px calc(28px + env(safe-area-inset-bottom)); max-width:560px; margin:0 auto; -webkit-text-size-adjust:100%; }
+  h1 { font-size:26px; line-height:1.15; margin:0 0 6px; letter-spacing:-0.02em; }
+  p { margin:0 0 12px; color:var(--ink2); }
+  .hint { font-size:13px; }
+  section { margin:22px 0 0; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink2); font-weight:600; margin:0 0 10px; }
+  button { font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; cursor:pointer; }
+  button:active { transform:scale(0.99); }
+  .primary { background:var(--ink); color:#17140f; border-color:var(--ink); font-weight:600; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .readout { display:flex; align-items:baseline; gap:8px; padding:11px 13px; border:1px solid var(--line); border-radius:10px; min-height:46px; flex:1 1 190px; }
+  .readout span.k { font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink2); }
+  .readout span.v { font-size:19px; font-weight:600; font-variant-numeric:tabular-nums; min-width:2.4em; }
+  .readout span.t { color:var(--teal); }
+  .chips { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .chip { text-align:left; padding:11px 12px; }
+  .chip b { display:block; font-size:14px; font-weight:600; }
+  .chip i { display:block; font-style:normal; font-size:12px; color:var(--ink2); margin-top:2px; }
+  .chip.on { border-color:var(--teal); box-shadow:inset 0 0 0 1px var(--teal); }
+  .keys { display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; }
+  .keys button { padding:11px 0; font-size:14px; }
+  .keys button.on, .scales button.on { background:var(--teal); border-color:var(--teal); color:#0f1513; font-weight:600; }
+  .scales { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+  .scales button { padding:11px 4px; font-size:13px; }
+  .slider { margin-bottom:14px; }
+  .slider .top { display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px; }
+  .slider .top span:last-child { color:var(--ink2); }
+  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:28px; background:transparent; margin:0; }
+  input[type=range]::-webkit-slider-runnable-track { height:3px; background:var(--line); border-radius:2px; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:26px; height:26px; border-radius:50%; background:var(--ink); margin-top:-11.5px; }
+  input[type=range]::-moz-range-track { height:3px; background:var(--line); border-radius:2px; }
+  input[type=range]::-moz-range-thumb { width:26px; height:26px; border:0; border-radius:50%; background:var(--ink); }
+  .msg { border-left:2px solid var(--line); padding-left:12px; font-size:13px; color:var(--ink2); }
+  .msg.bad { border-color:#ed313e; color:#f5b6ba; }
+  audio { width:100%; margin-top:10px; }
+  a.save { display:inline-block; text-decoration:none; border:1px solid var(--line); border-radius:10px; padding:12px 14px; color:var(--ink); }
+  footer { margin-top:26px; font-size:12px; color:var(--ink2); line-height:1.5; }
+
+  .group { margin-top:16px; }
+  .group h3 { font-size:12px; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink2); margin:0 0 8px; font-weight:600; }
+  .beats { display:flex; flex-direction:column; gap:8px; }
+  .beat { display:flex; align-items:center; gap:12px; text-align:left; padding:12px 14px; width:100%; }
+  .beat .n { flex:1 1 auto; }
+  .beat b { display:block; font-size:14px; font-weight:600; }
+  .beat i { display:block; font-style:normal; font-size:12px; color:var(--ink2); margin-top:2px; }
+  .beat .st { font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--teal); min-width:3.4em; text-align:right; }
+  .beat.on { border-color:var(--teal); box-shadow:inset 0 0 0 1px var(--teal); }
+  .seg { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px; }
+  .seg button { padding:10px 0; font-size:14px; }
+  .seg button.on { background:var(--teal); border-color:var(--teal); color:#0f1513; font-weight:600; }
+  .lyr { white-space:pre-wrap; font:14px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin:12px 0 0; color:var(--ink); overflow-x:auto; }
+  .lyr .lab { color:var(--teal); font-weight:600; letter-spacing:0.06em; font-size:11px; }
+</style>
+</head>
+<body>
+<h1>Live autotune</h1>
+<p>Press Start, allow the microphone, and sing. Your voice is tuned to the key and scale you pick, on this page, with nothing to install.</p>
+
+<section>
+  <div class="row">
+    <button id="start" class="primary">Start the mic</button>
+    <div class="readout">
+      <span class="k">You sing</span><span class="v" id="heard">&ndash;</span>
+      <span class="k">to</span><span class="v t" id="aimed">&ndash;</span>
+      <span class="k" id="cents"></span>
+    </div>
+  </div>
+  <p class="hint" id="note" style="margin-top:10px">Android Chrome asks for the microphone the first time. Press Allow, then sing. Wear headphones so the speaker does not feed back into the mic.</p>
+</section>
+
+<section>
+  <h2>Character</h2>
+  <div class="chips" id="presets"></div>
+  <div class="group">
+    <h3>Egyptian &amp; Arabic</h3>
+    <div class="chips" id="presetsAr"></div>
+  </div>
+  <div class="group">
+    <h3>Tuned to tracks</h3>
+    <div class="chips" id="presetsT"></div>
+  </div>
+  <p class="hint" style="margin-top:10px">A preset sets every control below. Move any slider and you are on your own setting.</p>
+</section>
+
+<section><h2>Key</h2><div class="keys" id="keys"></div></section>
+<section><h2>Scale</h2><div class="scales" id="scales"></div></section>
+<section><h2>The tuning</h2><div id="sliders"></div></section>
+
+<section>
+  <h2>Beats</h2>
+  <div class="beats" id="beats"></div>
+  <p class="hint" style="margin-top:8px" id="beatnote">Tap a beat to play it. It runs in the key you picked above, so your voice sits on it. The recorder captures the beat and your voice together.</p>
+</section>
+
+<section>
+  <h2>Lyrics</h2>
+  <div class="seg" id="lylang"></div>
+  <div class="chips" id="lymood"></div>
+  <div class="row" style="margin-top:10px">
+    <button id="lygo" class="primary">Write a verse</button>
+    <button id="lycopy">Copy</button>
+  </div>
+  <pre class="lyr" id="lyout">Pick a language and a mood, then tap Write a verse.</pre>
+  <p class="hint" style="margin-top:8px">These are written couplets, picked and ordered for you, not a language model. Every line rhymes with its pair. Tap Write a verse again for a different order.</p>
+</section>
+
+<section>
+  <h2>Record</h2>
+  <div class="row">
+    <button id="rec" class="primary">Record</button>
+    <a id="save" class="save" style="display:none" download="autotune.webm">Save file</a>
+    <button id="share" style="display:none">Share</button>
+  </div>
+  <audio id="player" controls style="display:none"></audio>
+  <p class="hint" style="margin-top:8px">Recording keeps the tuned sound and the beat together, the same thing you hear in your headphones.</p>
+</section>
+
+<footer>
+  A pitch tracker follows your note about twenty times a second. The shifter reads your voice back at the speed that lands it on the nearest note in the scale, and slips the read point back by one period of the note each time it drifts, so the seam falls where the waveform repeats. That is why it sounds like a machine tuning you, and why a whisper or a very low note can confuse it. Reverb and delay are built on the page too: the reverb is four damped comb filters into two allpass filters, and the echo is a cross-fed delay just over a third of a second with a lowpass on the repeats. The beats are built from oscillators and noise on this page, in the key you pick, and the lyrics are assembled from written couplets. Nothing is uploaded: the audio never leaves your phone.
+</footer>
+
+<script>
+// The whole DSP, shared by the AudioWorklet and the ScriptProcessor fallback.
+// Self-contained on purpose: its source is turned back into text for the worklet.
+function createDsp(sr) {
+  var ringSize = 16384, mask = ringSize - 1;
+  var ring = new Float32Array(ringSize);
+  var wi = 0, n = 0;
+  var D = 640, DD = 900;
+  var drift1 = 0, drift2 = 0, period = 200, wrap = 200;
+  var key = 0, scaleSet = [1,0,1,0,1,1,0,1,0,1,0,1];
+  var strength = 1, mix = 1, width = 0, formant = 0, drive = 0, tauMs = 6;
+  var rev = 0, dly = 0;
+  var cents = 0, targetCents = 0, voiced = false, freq = 0, midiF = 0, targetMidi = 0, lastTarget = null;
+  var decLen = 960, dec = new Float32Array(decLen), decW = 0, decPh = 0, decAcc = 0, detN = 0;
+  var scratch = new Float32Array(decLen), nsdf = new Float32Array(400);
+  var stages = [{ f:520, q:4.5, g:7 }, { f:1450, q:5, g:5 }, { f:2600, q:6, g:4 }];
+  var fcoef = [], stateL = [], stateR = [];
+  var sinceReport = 0;
+  for (var s = 0; s < 3; s++) { stateL.push([0,0,0,0]); stateR.push([0,0,0,0]); }
+
+  function buildFormants() {
+    var sc = Math.pow(2, formant / 1200);
+    fcoef = [];
+    for (var i = 0; i < stages.length; i++) {
+      var st = stages[i];
+      var f = Math.min(st.f * sc, sr * 0.45);
+      var A = Math.pow(10, st.g / 40), w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * st.q);
+      var b0 = 1 + al * A, b1 = -2 * Math.cos(w), b2 = 1 - al * A;
+      var a0 = 1 + al / A, a1 = -2 * Math.cos(w), a2 = 1 - al / A;
+      fcoef.push([b0/a0, b1/a0, b2/a0, a1/a0, a2/a0]);
+    }
+  }
+  buildFormants();
+
+  // Reverb and echo, both from delay lines. The reverb is four damped comb
+  // filters summed into two allpass filters, one set per channel (the right
+  // set is longer by 23 samples so the tail is not mono). The echo is a
+  // cross-fed delay just over a third of a second with a lowpass in the
+  // feedback path, so repeats darken instead of piling up.
+  var combMs = [29.7, 37.1, 41.1, 43.7], apMs = [5.0, 1.7];
+  var combBufs = [], combIdx = [], combFilt = [], apBufs = [], apIdx = [];
+  (function buildFx() {
+    for (var ch = 0; ch < 2; ch++) {
+      var cbs = [], cis = [], cfs = [], abs = [], ais = [], off = ch === 0 ? 0 : 23;
+      for (var c = 0; c < combMs.length; c++) {
+        cbs.push(new Float32Array(Math.max(8, Math.round(sr * combMs[c] / 1000) + off)));
+        cis.push(0); cfs.push(0);
+      }
+      for (var a = 0; a < apMs.length; a++) {
+        abs.push(new Float32Array(Math.max(8, Math.round(sr * apMs[a] / 1000) + off)));
+        ais.push(0);
+      }
+      combBufs.push(cbs); combIdx.push(cis); combFilt.push(cfs); apBufs.push(abs); apIdx.push(ais);
+    }
+  })();
+  var revOut = 0.16;
+  var dlyLen = Math.max(256, Math.round(sr * 0.31));
+  var dlyL = new Float32Array(dlyLen), dlyR = new Float32Array(dlyLen), dlyW = 0, dlyFbL = 0, dlyFbR = 0;
+
+  function setParams(p) {
+    if (!p) return;
+    if (p.key != null) key = p.key;
+    if (p.scaleSet) scaleSet = p.scaleSet;
+    if (p.strength != null) strength = p.strength;
+    if (p.mix != null) mix = p.mix;
+    if (p.width != null) width = p.width;
+    if (p.drive != null) drive = p.drive;
+    if (p.tauMs != null) tauMs = p.tauMs;
+    if (p.formant != null) { formant = p.formant; buildFormants(); }
+    if (p.rev != null) rev = p.rev;
+    if (p.dly != null) dly = p.dly;
+  }
+
+  function detect() {
+    var len = 640, maxLag = 300, minLag = 24, decSr = sr * 0.5;
+    var x = scratch, i, tau;
+    for (i = 0; i < decLen; i++) x[i] = dec[(decW + i) % decLen];
+    var p0 = 0;
+    for (i = 0; i < len; i++) p0 += x[i] * x[i];
+    if (p0 < 1e-7) { voiced = false; freq = 0; return; }
+    var pt = p0, best = -1;
+    for (tau = minLag; tau <= maxLag; tau++) {
+      var r = 0;
+      for (i = 0; i < len; i++) r += x[i] * x[i + tau];
+      var m = p0 + pt;
+      nsdf[tau] = m > 1e-9 ? (2 * r) / m : 0;
+      if (nsdf[tau] > best) best = nsdf[tau];
+      pt = pt - x[tau] * x[tau] + x[tau + len] * x[tau + len];
+    }
+    if (best < 0.55) { voiced = false; freq = 0; return; }
+    var threshold = best * 0.88, pick = -1;
+    for (tau = minLag + 1; tau < maxLag; tau++) {
+      if (nsdf[tau] >= threshold && nsdf[tau] >= nsdf[tau - 1] && nsdf[tau] >= nsdf[tau + 1]) { pick = tau; break; }
+    }
+    if (pick < 0) { voiced = false; freq = 0; return; }
+    var y0 = nsdf[pick - 1], y1 = nsdf[pick], y2 = nsdf[pick + 1];
+    var denom = 2 * (2 * y1 - y0 - y2);
+    var shift = denom !== 0 ? (y2 - y0) / denom : 0;
+    if (shift > 1) shift = 1; if (shift < -1) shift = -1;
+    var tauF = pick + shift;
+    freq = decSr / tauF;
+    midiF = 69 + 12 * Math.log(freq / 440) / Math.LN2;
+    voiced = true;
+    var m2 = midiF, centre = Math.round(m2), bestNote = centre, bestDist = 1e9, d2;
+    for (d2 = -6; d2 <= 6; d2++) {
+      var cand = centre + d2, pc = ((cand - key) % 12 + 12) % 12;
+      if (scaleSet[pc]) {
+        var dist = Math.abs(cand - m2);
+        if (dist < bestDist - 1e-9) { bestDist = dist; bestNote = cand; }
+      }
+    }
+    if (lastTarget != null) {
+      var lpc = ((lastTarget - key) % 12 + 12) % 12, ld = Math.abs(lastTarget - m2);
+      if (scaleSet[lpc] && ld <= bestDist + 0.12) { bestNote = lastTarget; bestDist = ld; }
+    }
+    lastTarget = bestNote;
+    period = sr / freq;
+    var mult = Math.max(1, Math.round(240 / period));
+    wrap = Math.max(64, Math.round(mult * period));
+    targetMidi = bestNote;
+    targetCents = (bestNote - m2) * 100 * strength;
+    if (targetCents > 100) targetCents = 100;
+    if (targetCents < -100) targetCents = -100;
+  }
+
+  function process(inp, outL, outR, N) {
+    var aC = 1 - Math.exp(-1 / (Math.max(1, tauMs) * 0.001 * sr));
+    var i;
+    for (i = 0; i < N; i++) {
+      var x = inp ? inp[i] : 0;
+      ring[wi] = x;
+      wi = (wi + 1) & mask;
+      decAcc += x; decPh++;
+      if (decPh >= 2) { dec[decW] = decAcc * 0.5; decW = (decW + 1) % decLen; decAcc = 0; decPh = 0; }
+      detN++;
+      if (detN >= 512) { detN = 0; detect(); }
+      if (!voiced) targetCents = 0;
+      cents += (targetCents - cents) * aC;
+      var baseRatio = Math.exp((cents / 1200) * Math.LN2);
+      var det = width * 8;
+      var r1 = baseRatio * Math.exp((det / 1200) * Math.LN2);
+      var r2 = baseRatio * Math.exp((-det / 1200) * Math.LN2);
+      drift1 += 1 - r1;
+      if (drift1 >= wrap) drift1 -= wrap; else if (drift1 <= -wrap) drift1 += wrap;
+      drift2 += 1 - r2;
+      if (drift2 >= wrap) drift2 -= wrap; else if (drift2 <= -wrap) drift2 += wrap;
+      var q1 = n - D - drift1, i1 = Math.floor(q1), fr = q1 - i1; i1 &= mask;
+      var g1 = ring[i1] * (1 - fr) + ring[(i1 + 1) & mask] * fr;
+      var q2 = n - D - drift2, i2 = Math.floor(q2); fr = q2 - i2; i2 &= mask;
+      var g2 = ring[i2] * (1 - fr) + ring[(i2 + 1) & mask] * fr;
+      var dry = ring[(n - DD) & mask];
+      var wW = 0.5 + 0.5 * width;
+      var dryG = 1 - mix;
+      var l = dry * dryG + (g1 * wW + g2 * (1 - wW)) * mix;
+      var r = dry * dryG + (g1 * (1 - wW) + g2 * wW) * mix;
+      for (var s2 = 0; s2 < 3; s2++) {
+        var c = fcoef[s2], sl = stateL[s2];
+        var yl = c[0] * l + c[1] * sl[0] + c[2] * sl[1] - c[3] * sl[2] - c[4] * sl[3];
+        sl[1] = sl[0]; sl[0] = l; sl[3] = sl[2]; sl[2] = yl; l = yl;
+        var sr2 = stateR[s2];
+        var yr = c[0] * r + c[1] * sr2[0] + c[2] * sr2[1] - c[3] * sr2[2] - c[4] * sr2[3];
+        sr2[1] = sr2[0]; sr2[0] = r; sr2[3] = sr2[2]; sr2[2] = yr; r = yr;
+      }
+      if (drive > 0.001) {
+        var g = 1 + drive * 9, inv = 1 / Math.tanh(g);
+        l = Math.tanh(g * l) * inv; r = Math.tanh(g * r) * inv;
+      }
+      if (rev > 0.001) {
+        var mono = (l + r) * 0.5, wet = [0, 0];
+        for (var ch2 = 0; ch2 < 2; ch2++) {
+          var acc = 0, cb = combBufs[ch2], ci = combIdx[ch2], cf = combFilt[ch2];
+          for (var c3 = 0; c3 < cb.length; c3++) {
+            var b3 = cb[c3], i3 = ci[c3], y3 = b3[i3];
+            cf[c3] = y3 * 0.78 + cf[c3] * 0.22;
+            b3[i3] = mono + cf[c3] * 0.83;
+            ci[c3] = i3 + 1 >= b3.length ? 0 : i3 + 1;
+            acc += y3;
+          }
+          var ab2 = apBufs[ch2], ai2 = apIdx[ch2];
+          for (var a3 = 0; a3 < ab2.length; a3++) {
+            var b4 = ab2[a3], i4 = ai2[a3], y4 = b4[i4];
+            b4[i4] = acc + y4 * 0.5;
+            ai2[a3] = i4 + 1 >= b4.length ? 0 : i4 + 1;
+            acc = y4 - acc * 0.5;
+          }
+          wet[ch2] = acc * revOut;
+        }
+        l += wet[0] * rev;
+        r += wet[1] * rev;
+      }
+      if (dly > 0.001) {
+        var rl = dlyL[dlyW], rr = dlyR[dlyW + dlyLen - 73 >= dlyLen ? dlyW + dlyLen - 73 - dlyLen : dlyW + dlyLen - 73];
+        dlyFbL += (rl - dlyFbL) * 0.4;
+        dlyFbR += (rr - dlyFbR) * 0.4;
+        dlyL[dlyW] = l + dlyFbR * 0.33;
+        dlyR[dlyW] = r + dlyFbL * 0.33;
+        dlyW = dlyW + 1 >= dlyLen ? 0 : dlyW + 1;
+        l += rl * dly;
+        r += rr * dly;
+      }
+      outL[i] = l;
+      if (outR) outR[i] = r;
+      n++;
+    }
+    sinceReport += N;
+    if (sinceReport >= 2048) {
+      sinceReport = 0;
+      return { freq: voiced ? freq : 0, midi: voiced ? midiF : 0, target: voiced ? targetMidi : 0, cents: cents };
+    }
+    return null;
+  }
+
+  return { setParams: setParams, process: process };
+}
+</script>
+
+<script>
+var WORKLET_SRC = 'var createDsp = ' + createDsp.toString() + ';\n' +
+  'class AutotuneProcessor extends AudioWorkletProcessor {\n' +
+  '  constructor(o) { super(); this.d = createDsp(sampleRate); if (o && o.processorOptions) this.d.setParams(o.processorOptions);\n' +
+  '    this.port.onmessage = (e) => { if (e.data && e.data.type === "params") this.d.setParams(e.data); }; }\n' +
+  '  process(inputs, outputs) {\n' +
+  '    var inp = inputs[0] && inputs[0][0] ? inputs[0][0] : null;\n' +
+  '    var L = outputs[0][0], R = outputs[0].length > 1 ? outputs[0][1] : outputs[0][0];\n' +
+  '    var m = this.d.process(inp, L, R, L.length);\n' +
+  '    if (m) this.port.postMessage(m);\n' +
+  '    return true;\n' +
+  '  }\n' +
+  '}\n' +
+  'registerProcessor("autotune", AutotuneProcessor);\n';
+</script>
+
+<script>
+(function () {
+  var KEYS = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  var SCALES = [
+    { id:'major', name:'Major', set:[1,0,1,0,1,1,0,1,0,1,0,1] },
+    { id:'minor', name:'Minor', set:[1,0,1,1,0,1,0,1,1,0,1,0] },
+    { id:'chromatic', name:'Chromatic', set:[1,1,1,1,1,1,1,1,1,1,1,1] }
+  ];
+  var PRESETS = [
+    { id:'travis', group:'g', name:'Travis Scott', note:'Hard, dark and wide, with grit', p:{strength:100,speed:100,mix:100,formant:-140,width:85,drive:45,rev:22,dly:18} },
+    { id:'tpain', group:'g', name:'T-Pain', note:'Hard, bright, instant snap', p:{strength:100,speed:100,mix:100,formant:40,width:25,drive:15,rev:14,dly:8} },
+    { id:'future', group:'g', name:'Future', note:'Hard tune that glides between notes', p:{strength:100,speed:16,mix:100,formant:-60,width:55,drive:30,rev:20,dly:14} },
+    { id:'drake', group:'g', name:'Drake', note:'Warm glide, half sung', p:{strength:88,speed:28,mix:92,formant:10,width:45,drive:12,rev:18,dly:10} },
+    { id:'wayne', group:'g', name:'Lil Wayne', note:'Fast snap with a nasal edge', p:{strength:100,speed:95,mix:100,formant:70,width:30,drive:20,rev:12,dly:6} },
+    { id:'thug', group:'g', name:'Young Thug', note:'Slippery and very wide', p:{strength:100,speed:12,mix:100,formant:-30,width:95,drive:25,rev:26,dly:20} },
+    { id:'juice', group:'g', name:'Juice WRLD', note:'Bright and open, long slides', p:{strength:95,speed:20,mix:95,formant:50,width:60,drive:18,rev:22,dly:12} },
+    { id:'gunna', group:'g', name:'Gunna', note:'Smooth, narrow, polished', p:{strength:100,speed:40,mix:95,formant:20,width:35,drive:10,rev:16,dly:10} },
+    { id:'carti', group:'g', name:'Playboi Carti', note:'Thin, fast, robotic', p:{strength:100,speed:100,mix:100,formant:90,width:15,drive:35,rev:10,dly:22} },
+    { id:'weeknd', group:'g', name:'The Weeknd', note:'Bright pop sheen, tight tune', p:{strength:85,speed:60,mix:85,formant:35,width:40,drive:8,rev:20,dly:8} },
+    { id:'clean', group:'g', name:'Clean', note:'Gentle correction, mostly you', p:{strength:45,speed:35,mix:65,formant:0,width:15,drive:0,rev:6,dly:0} },
+    { id:'pablo', group:'a', name:'Marwan Pablo', note:'Dark, low and heavy, Egyptian grit', p:{strength:100,speed:70,mix:100,formant:-220,width:70,drive:55,rev:24,dly:16} },
+    { id:'wegz', group:'a', name:'Wegz', note:'Bright, poppy, tight snap', p:{strength:100,speed:85,mix:100,formant:30,width:40,drive:22,rev:14,dly:10} },
+    { id:'toto', group:'a', name:'ElGrandeToto', note:'Smooth Moroccan glide, wide', p:{strength:95,speed:30,mix:95,formant:-20,width:70,drive:15,rev:20,dly:12} },
+    { id:'abyusif', group:'a', name:'Abyusif', note:'Dry, close, sardonic', p:{strength:85,speed:60,mix:80,formant:-80,width:20,drive:25,rev:6,dly:4} },
+    { id:'afroto', group:'a', name:'Afroto', note:'Light, fast, playful', p:{strength:100,speed:75,mix:100,formant:60,width:35,drive:20,rev:12,dly:8} },
+    { id:'legecy', group:'a', name:'Lege-Cy', note:'Warm middle, laid back', p:{strength:90,speed:35,mix:90,formant:-10,width:50,drive:18,rev:18,dly:10} },
+    { id:'moussa', group:'a', name:'Marwan Moussa', note:'Wide, moody, deep', p:{strength:100,speed:25,mix:100,formant:-120,width:80,drive:35,rev:26,dly:18} },
+    { id:'mexicano', group:'t', name:'Mexicano Bro', note:'Dry and mid heavy, lightly tuned, almost no space', p:{strength:65,speed:55,mix:70,formant:-120,width:35,drive:15,rev:10,dly:5} },
+    { id:'theends', group:'t', name:'The Ends', note:'Narrow and gliding, dark on top, long space', p:{strength:95,speed:45,mix:90,formant:-40,width:65,drive:20,rev:20,dly:14} },
+    { id:'blackchinese', group:'t', name:'Black & Chinese', note:'Hard snap, bright and airy, open space', p:{strength:100,speed:90,mix:95,formant:90,width:45,drive:25,rev:24,dly:12} }
+  ];
+  var state = { key:0, scale:'minor', preset:'future', p:Object.assign({}, PRESETS[2].p) };
+  var ctx = null, node = null, sp = null, dsp = null, mic = null, srcNode = null, recDest = null, rec = null, chunks = [], clip = null, timer = null, t0 = 0;
+
+  var opaque = true;
+  try {
+    opaque = (location.origin === 'null') || (window.origin === 'null') ||
+      location.protocol === 'file:' || location.protocol === 'content:';
+  } catch (e) { opaque = true; }
+  var noLink = !window.isSecureContext || opaque || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia;
+
+  function el(id) { return document.getElementById(id); }
+  function tau(speed) { return 3 + (100 - speed) * 1.1; }
+  function scaleSet() {
+    for (var i = 0; i < SCALES.length; i++) if (SCALES[i].id === state.scale) return SCALES[i].set;
+    return SCALES[0].set;
+  }
+  function params() {
+    return { type:'params', key:state.key, scaleSet:scaleSet(), strength:state.p.strength/100, mix:state.p.mix/100,
+      width:state.p.width/100, formant:state.p.formant, drive:state.p.drive/100, tauMs:tau(state.p.speed),
+      rev:(state.p.rev||0)/100, dly:(state.p.dly||0)/100 };
+  }
+  function push() { if (node) node.port.postMessage(params()); else if (dsp) dsp.setParams(params()); }
+  function noteName(midi) {
+    if (!midi) return '\u2013';
+    var r = Math.round(midi), pc = ((r % 12) + 12) % 12, oct = Math.floor(r / 12) - 1;
+    return KEYS[pc] + oct;
+  }
+  function onPitch(d) {
+    el('heard').textContent = d.freq > 0 ? noteName(d.midi) : '\u2013';
+    el('aimed').textContent = d.freq > 0 ? noteName(d.target) : '\u2013';
+    var c = d.freq > 0 ? Math.round((d.target - d.midi) * 100) : 0;
+    el('cents').textContent = d.freq > 0 ? (c > 0 ? '+' + c : c) + ' cents' : '';
+  }
+  function say(text, bad) {
+    var n = el('note');
+    n.textContent = text;
+    n.className = bad ? 'msg bad' : 'msg';
+  }
+
+  function build() {
+    [['g', 'presets'], ['a', 'presetsAr'], ['t', 'presetsT']].forEach(function (g) {
+      var pk = el(g[1]); pk.innerHTML = '';
+      PRESETS.forEach(function (pr) {
+        if (pr.group !== g[0]) return;
+        var b = document.createElement('button');
+        b.className = 'chip' + (state.preset === pr.id ? ' on' : '');
+        b.innerHTML = '<b></b><i></i>';
+        b.firstChild.textContent = pr.name;
+        b.lastChild.textContent = pr.note;
+        b.onclick = function () { state.preset = pr.id; state.p = Object.assign({}, pr.p); build(); push(); };
+        pk.appendChild(b);
+      });
+    });
+    renderBeats();
+    var ks = el('keys'); ks.innerHTML = '';
+    KEYS.forEach(function (nm, i) {
+      var b = document.createElement('button');
+      b.textContent = nm;
+      if (state.key === i) b.className = 'on';
+      b.onclick = function () { state.key = i; build(); push(); };
+      ks.appendChild(b);
+    });
+    var sc = el('scales'); sc.innerHTML = '';
+    SCALES.forEach(function (s) {
+      var b = document.createElement('button');
+      b.textContent = s.name;
+      if (state.scale === s.id) b.className = 'on';
+      b.onclick = function () { state.scale = s.id; build(); push(); };
+      sc.appendChild(b);
+    });
+    var SL = [
+      ['strength','Strength',0,100,function(v){return v+'%';}],
+      ['speed','Speed',0,100,function(v){return v>85?'instant':v>45?'quick':v>15?'gliding':'slow slide';}],
+      ['mix','Mix',0,100,function(v){return v===0?'dry':v===100?'full effect':v+'% effect';}],
+      ['formant','Formant',-400,400,function(v){return v===0?'natural':v<0?'deeper':'brighter';}],
+      ['width','Width',0,100,function(v){return v===0?'mono':v<40?'narrow':v<80?'wide':'very wide';}],
+      ['drive','Drive',0,100,function(v){return v===0?'clean':v<35?'warm':v<70?'gritty':'distorted';}],
+      ['rev','Reverb',0,100,function(v){return v===0?'dry':v<15?'room':v<35?'hall':'washed';}],
+      ['dly','Delay',0,100,function(v){return v===0?'off':v<15?'slap':v<40?'echo':'long echo';}]
+    ];
+    var box = el('sliders'); box.innerHTML = '';
+    SL.forEach(function (d) {
+      var wrap = document.createElement('div'); wrap.className = 'slider';
+      var top = document.createElement('div'); top.className = 'top';
+      var l = document.createElement('span'); l.textContent = d[1];
+      var v = document.createElement('span'); v.textContent = d[4](state.p[d[0]]);
+      top.appendChild(l); top.appendChild(v);
+      var inp = document.createElement('input');
+      inp.type = 'range'; inp.min = d[2]; inp.max = d[3]; inp.value = state.p[d[0]];
+      inp.oninput = function () {
+        state.p[d[0]] = Number(inp.value);
+        state.preset = '';
+        v.textContent = d[4](state.p[d[0]]);
+        push();
+        ['presets', 'presetsAr', 'presetsT'].forEach(function (id) {
+          var chips = el(id).children;
+          for (var i = 0; i < chips.length; i++) chips[i].className = 'chip';
+        });
+      };
+      wrap.appendChild(top); wrap.appendChild(inp);
+      box.appendChild(wrap);
+    });
+  }
+
+  function fail(e) {
+    var msg = (e && e.message) || 'The microphone did not open.';
+    if (e && e.name === 'NotAllowedError') msg = 'The microphone was blocked. Allow it in the browser prompt, then press Start again.';
+    if (e && e.name === 'NotFoundError') msg = 'No microphone was found on this device.';
+    if (e && e.name === 'NotReadableError') msg = 'Another app is using the microphone. Close it and press Start again.';
+    say(msg, true);
+    el('start').textContent = 'Start the mic';
+    el('start').className = 'primary';
+  }
+
+  var forceSp = location.search.indexOf('sp=1') >= 0;
+
+  function start() {
+    if (noLink) { say('This page has to be opened from a link, not as a file. Open the web address instead.', true); return; }
+    var Ctor = window.AudioContext || window.webkitAudioContext;
+    ctx = new Ctor({ latencyHint:'interactive' });
+    var useWorklet = false;
+    try { useWorklet = !forceSp && !!ctx.audioWorklet && !!window.AudioWorkletNode; } catch (e) { useWorklet = false; }
+
+    function attach() {
+      recDest = ctx.createMediaStreamDestination();
+      analyserTap();
+      return navigator.mediaDevices.getUserMedia({ audio: {
+        echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1 } });
+    }
+    var analyser = null;
+    function analyserTap() {
+      analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
+    }
+
+    function fallback(reason) {
+      dsp = createDsp(ctx.sampleRate);
+      dsp.setParams(params());
+      sp = ctx.createScriptProcessor(1024, 1, 2);
+      sp.onaudioprocess = function (ev) {
+        var m = dsp.process(ev.inputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1), ev.inputBuffer.length);
+        if (m) onPitch(m);
+      };
+      sp.connect(ctx.destination);
+      sp.connect(analyser);
+      sp.connect(recDest);
+      if (reason) say('Running the slower audio path on this browser.', false);
+    }
+
+    function go() {
+      return attach().then(function (stream) {
+        mic = stream;
+        srcNode = ctx.createMediaStreamSource(stream);
+        srcNode.connect(node || sp);
+        if (ctx.state === 'suspended') ctx.resume();
+        el('start').textContent = 'Stop';
+        el('start').className = '';
+        el('start').onclick = stop;
+      });
+    }
+
+    if (!useWorklet) {
+      recDest = ctx.createMediaStreamDestination();
+      analyserTap();
+      fallback(ctx.audioWorklet ? 'worklet turned off' : 'no audio worklet on this origin');
+      go().catch(fail);
+      return;
+    }
+
+    var setup;
+    try {
+    var url = URL.createObjectURL(new Blob([WORKLET_SRC], { type:'application/javascript' }));
+    setup = ctx.audioWorklet.addModule(url).then(function () {
+      node = new AudioWorkletNode(ctx, 'autotune', {
+        numberOfInputs:1, numberOfOutputs:1, outputChannelCount:[2],
+        channelCount:1, channelCountMode:'explicit', processorOptions: params()
+      });
+      node.port.onmessage = function (ev) { onPitch(ev.data); };
+      node.connect(ctx.destination);
+    }).catch(function (e) {
+      if (node) { try { node.disconnect(); } catch (err) {} node = null; }
+      recDest = ctx.createMediaStreamDestination();
+      analyserTap();
+      fallback('worklet failed: ' + ((e && e.message) || e));
+    });
+    } catch (e) {
+      if (node) { try { node.disconnect(); } catch (err) {} node = null; }
+      recDest = ctx.createMediaStreamDestination();
+      analyserTap();
+      fallback('worklet unavailable: ' + ((e && e.message) || e));
+      setup = Promise.resolve();
+    }
+    setup.then(go).catch(fail);
+  }
+
+  function stop() {
+    if (srcNode) { srcNode.disconnect(); srcNode = null; }
+    if (mic) { mic.getTracks().forEach(function (t) { t.stop(); }); mic = null; }
+    if (node) { node.disconnect(); node = null; }
+    if (sp) { sp.disconnect(); sp.onaudioprocess = null; sp = null; dsp = null; }
+    if (ctx) { ctx.close(); ctx = null; }
+    el('heard').textContent = '\u2013'; el('aimed').textContent = '\u2013'; el('cents').textContent = '';
+    el('start').textContent = 'Start the mic';
+    el('start').className = 'primary';
+    el('start').onclick = start;
+    say('Microphone stopped.', false);
+  }
+
+  el('start').onclick = start;
+  if (noLink) say('This page has to be opened from a link, not as a file. Open the web address instead.', true);
+
+  el('rec').onclick = function () {
+    if (rec && rec.state === 'recording') {
+      rec.stop(); clearInterval(timer);
+      el('rec').textContent = 'Record'; el('rec').className = 'primary';
+      return;
+    }
+    if (!recDest && !B.dest) { say('Start the mic, or play a beat, then record.', true); return; }
+    var streams = [];
+    if (recDest) streams.push(recDest.stream);
+    if (B.dest) streams.push(B.dest.stream);
+    var target = streams.length === 1 ? streams[0] : mixStreams(streams);
+    var types = ['audio/webm;codecs=opus','audio/webm','audio/mp4'], type = '';
+    for (var i = 0; i < types.length; i++) if (window.MediaRecorder && MediaRecorder.isTypeSupported(types[i])) { type = types[i]; break; }
+    chunks = [];
+    try { rec = type ? new MediaRecorder(target, { mimeType:type }) : new MediaRecorder(target); }
+    catch (e) { say(e.message, true); return; }
+    rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    rec.onstop = function () {
+      var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      if (clip) URL.revokeObjectURL(clip);
+      clip = URL.createObjectURL(blob);
+      var pl = el('player'); pl.src = clip; pl.style.display = 'block';
+      var a = el('save');
+      a.href = clip;
+      a.download = 'autotune.' + ((rec.mimeType || '').indexOf('mp4') >= 0 ? 'm4a' : 'webm');
+      a.style.display = 'inline-block';
+      el('share').style.display = 'inline-block';
+    };
+    rec.start();
+    t0 = Date.now();
+    el('rec').textContent = 'Stop'; el('rec').className = '';
+    timer = setInterval(function () { el('rec').textContent = 'Stop (' + Math.round((Date.now() - t0) / 1000) + 's)'; }, 500);
+  };
+
+  el('share').onclick = function () {
+    if (!clip) return;
+    fetch(clip).then(function (r) { return r.blob(); }).then(function (b) {
+      var f = new File([b], 'autotune.webm', { type: b.type || 'audio/webm' });
+      if (navigator.canShare && navigator.canShare({ files:[f] })) return navigator.share({ files:[f], title:'Autotune take' });
+      say('This browser cannot share the file. Use Save.', true);
+    }).catch(function () { say('Share was cancelled.', false); });
+  };
+
+
+  // ---------------- beats ----------------
+  var B = { ctx:null, master:null, dest:null, ana:null, timer:null, id:null, step:0, next:0, noise:null };
+
+  var BEATS = [
+    { id:'trap',   name:'Trap',      bpm:140, note:'Rolling hats, hard 808',
+      k:'x.....x...x.....', s:'........x.......', h:'x.x.x.x.x.x.x.x.', o:'..............x.', b:'0.....0...0.....' },
+    { id:'drill',  name:'Drill',     bpm:142, note:'Sliding 808, sparse snare',
+      k:'x.........x.....', s:'....x.......x...', h:'x.xxx.x.x.xxx.x.', o:'..............x.', b:'0...0.......5...' },
+    { id:'boombap',name:'Boom bap',  bpm:88,  note:'Swung hats, upright feel',
+      k:'x..x......x..x..', s:'....x.......x...', h:'x.x.x.x.x.x.x.x.', o:'................', b:'0.....3.....5...' },
+    { id:'slow',   name:'Slow burn', bpm:72,  note:'Half time, long 808',
+      k:'x.......x.......', s:'....x.......x...', h:'x...x...x...x...', o:'................', b:'0.......5.......' },
+    { id:'afro',   name:'Afro',      bpm:104, note:'Off beat kick and shaker',
+      k:'x..x..x...x..x..', s:'....x.......x...', h:'x.xxx.xxx.xxx.xx', o:'................', b:'0..3....5...7...' },
+    { id:'masri',  name:'Masri',     bpm:96,  note:'Maqsum kick, darbuka hats',
+      k:'x.x...x...x.x...', s:'....x.......x..x', h:'x.xx.x.xx.xx.x.x', o:'................', b:'0.....3...5.....' },
+    { id:'dark',   name:'Dark',      bpm:150, note:'Minor stab over a tight snare',
+      k:'x.......x..x....', s:'........x.......', h:'x.x.x.x.x.x.x.x.', o:'.............x..', b:'0.......7.......' },
+    { id:'rage',   name:'Rage',      bpm:160, note:'Fast hats, punchy kick',
+      k:'x..x..x...x..x..', s:'....x.......x...', h:'xxxxxxxxxxxxxxxx', o:'................', b:'0.....0...3.....' }
+  ];
+
+  function bassSemi(ch) {
+    var third = scaleSet()[3] ? 4 : 3;
+    if (ch === '3') return third;
+    if (ch === '4') return 5;
+    if (ch === '5') return 7;
+    if (ch === '7') return 10;
+    if (ch === '8') return 12;
+    return 0;
+  }
+
+  function noiseBuffer() {
+    var n = B.ctx.createBuffer(1, Math.floor(B.ctx.sampleRate * 0.5), B.ctx.sampleRate);
+    var d = n.getChannelData(0);
+    for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return n;
+  }
+  function kickAt(t) {
+    var c = B.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(44, t + 0.09);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.95, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    o.connect(g); g.connect(B.master);
+    o.start(t); o.stop(t + 0.36);
+  }
+  function snareAt(t) {
+    var c = B.ctx, n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    n.buffer = B.noise; f.type = 'highpass'; f.frequency.value = 1400;
+    g.gain.setValueAtTime(0.42, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    n.connect(f); f.connect(g); g.connect(B.master);
+    n.start(t); n.stop(t + 0.2);
+    var o = c.createOscillator(), og = c.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(190, t);
+    og.gain.setValueAtTime(0.22, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    o.connect(og); og.connect(B.master); o.start(t); o.stop(t + 0.13);
+  }
+  function hatAt(t, g0, len) {
+    var c = B.ctx, n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    var L = len || 0.035;
+    n.buffer = B.noise; f.type = 'highpass'; f.frequency.value = 7200;
+    g.gain.setValueAtTime(g0 || 0.24, t); g.gain.exponentialRampToValueAtTime(0.0001, t + L);
+    n.connect(f); f.connect(g); g.connect(B.master);
+    n.start(t); n.stop(t + L + 0.02);
+  }
+  function bassAt(t, midi, dur) {
+    var c = B.ctx, o = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter();
+    var f = 440 * Math.pow(2, (midi - 69) / 12);
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f * 1.9, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.07);
+    lp.type = 'lowpass'; lp.frequency.value = 1200;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.78, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.16, dur));
+    o.connect(lp); lp.connect(g); g.connect(B.master);
+    o.start(t); o.stop(t + Math.max(0.16, dur) + 0.06);
+  }
+  function stabAt(t, midi, dur) {
+    var c = B.ctx, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter();
+    var f = 440 * Math.pow(2, (midi - 69) / 12), D = dur || 0.5;
+    o.type = 'sawtooth'; o.frequency.value = f;
+    o2.type = 'triangle'; o2.frequency.value = f * 1.004;
+    lp.type = 'lowpass'; lp.frequency.value = 1700;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.09, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + D);
+    o.connect(lp); o2.connect(lp); lp.connect(g); g.connect(B.master);
+    o.start(t); o2.start(t); o.stop(t + D + 0.05); o2.stop(t + D + 0.05);
+  }
+
+  function beatById(id) { for (var i = 0; i < BEATS.length; i++) if (BEATS[i].id === id) return BEATS[i]; return null; }
+
+  function ensureBeat() {
+    if (B.ctx) return;
+    var C = window.AudioContext || window.webkitAudioContext;
+    B.ctx = new C({ latencyHint:'interactive' });
+    B.master = B.ctx.createGain(); B.master.gain.value = 0.8;
+    B.ana = B.ctx.createAnalyser(); B.ana.fftSize = 1024;
+    B.dest = B.ctx.createMediaStreamDestination();
+    B.master.connect(B.ctx.destination);
+    B.master.connect(B.dest);
+    B.master.connect(B.ana);
+    B.noise = noiseBuffer();
+  }
+
+  function scheduleStep(st, t, bt, spb) {
+    if (bt.k.charAt(st) === 'x') kickAt(t);
+    if (bt.s.charAt(st) === 'x') snareAt(t);
+    if (bt.h.charAt(st) === 'x') hatAt(t, st % 4 === 0 ? 0.3 : 0.18);
+    if (bt.o.charAt(st) === 'x') hatAt(t, 0.26, 0.14);
+    var ch = bt.b.charAt(st);
+    if (ch !== '.') bassAt(t, 36 + state.key + bassSemi(ch), spb * 2.6);
+    if (bt.id === 'dark' && st === 0) stabAt(t, 48 + state.key + bassSemi('3'), 0.9);
+    if (bt.id === 'rage' && st === 0) stabAt(t, 60 + state.key, 0.35);
+  }
+
+  function beatTick() {
+    var bt = beatById(B.id);
+    if (!bt || !B.ctx) return;
+    var spb = 60 / bt.bpm / 4;
+    while (B.next < B.ctx.currentTime + 0.18) {
+      scheduleStep(B.step, B.next, bt, spb);
+      B.next += spb;
+      B.step = (B.step + 1) % 16;
+    }
+  }
+
+  function playBeat(id) {
+    ensureBeat();
+    if (B.ctx.state === 'suspended') B.ctx.resume();
+    if (B.id === id) { stopBeat(); return; }
+    stopBeat();
+    B.id = id; B.step = 0; B.next = B.ctx.currentTime + 0.08;
+    B.timer = setInterval(beatTick, 25);
+    renderBeats();
+  }
+  function stopBeat() {
+    if (B.timer) { clearInterval(B.timer); B.timer = null; }
+    B.id = null;
+    renderBeats();
+  }
+  function keyLabel() {
+    var sc = state.scale === 'major' ? 'major' : state.scale === 'minor' ? 'minor' : 'chromatic';
+    return KEYS[state.key] + ' ' + sc;
+  }
+  function renderBeats() {
+    var box = el('beats'); if (!box) return;
+    box.innerHTML = '';
+    BEATS.forEach(function (bt) {
+      var b = document.createElement('button');
+      b.className = 'beat' + (B.id === bt.id ? ' on' : '');
+      b.innerHTML = '<span class="n"><b></b><i></i></span><span class="st"></span>';
+      b.querySelector('b').textContent = bt.name;
+      b.querySelector('i').textContent = bt.note + ' \u00b7 ' + bt.bpm + ' BPM \u00b7 ' + keyLabel();
+      b.querySelector('.st').textContent = B.id === bt.id ? 'Playing' : 'Play';
+      b.onclick = function () { playBeat(bt.id); };
+      box.appendChild(b);
+    });
+  }
+
+  // ---------------- recording mix ----------------
+  var mixCtx = null, mixNodes = [];
+  function mixStreams(list) {
+    var C = window.AudioContext || window.webkitAudioContext;
+    if (!mixCtx) mixCtx = new C();
+    var dest = mixCtx.createMediaStreamDestination();
+    list.forEach(function (st) {
+      try { var src = mixCtx.createMediaStreamSource(st); src.connect(dest); mixNodes.push(src); } catch (e) {}
+    });
+    return dest.stream;
+  }
+
+
+  // ---------------- lyrics ----------------
+  // A bar assembler, not a songwriter: every line below was written by hand to
+  // sit on a beat, in rhyming couplets. It picks and orders them; it does not
+  // invent words.
+  var LY = {
+    en: {
+      name:'English',
+      moods:[['flex','Flex'],['love','Love'],['grind','Grind'],['night','Night']],
+      verse: {
+        flex: [
+          ["I don't gotta say it, the fit says enough","Whole room turns around when I walk in the club"],
+          ["Everything paid and it's all in my name","They was asleep and I stayed in my lane"],
+          ["Count it in private, I never count loud","Same ones that doubted are now in the crowd"],
+          ["New whip, no keys, it just knows I'm near","I don't chase nothing, I just appear"]
+        ],
+        love: [
+          ["You call and I'm already outside your door","I ain't gotta ask what you need anymore"],
+          ["Two in the morning and I'm still awake","Counting the hours and the promises we make"],
+          ["Tell me the truth and I'll tell you the same","I ain't the type to go playing with your name"],
+          ["If it's a problem, we fix it tonight","I'd rather be wrong than be lonely and right"]
+        ],
+        grind: [
+          ["Up before sunrise, back after dark","Building it slow, I don't need a head start"],
+          ["Nothing was handed, I earned every part","Tired in the body but hungry in heart"],
+          ["They sleep on the dream while I'm up in the grind","Two years from now they'll be asking how I"],
+          ["Kept it together when nothing aligned","Pressure was heavy, I carried it fine"]
+        ],
+        night: [
+          ["City is quiet but my head is loud","Talking to ceilings and shadows I found"],
+          ["Smoke in the air and the streetlights are low","Somewhere to be but no reason to go"],
+          ["I keep the mood in a minor key","Nobody calling and nobody needs me"],
+          ["So I write it down 'cause it's all that I own","A room full of voices and still I'm alone"]
+        ]
+      },
+      hook: {
+        flex: [["Run it up, run it up, that's the whole plan","They see the shine but they don't see the man"],
+               ["We don't do average, we do it again","Everything changed when I picked up the pen"]],
+        love: [["Say it back to me, say it slow","You're the only place I wanna go"],
+               ["I don't need the world, I just need you","Everything else I can make it new"]],
+        grind: [["One day, one day, that's what I say","Then I get up and I do it today"],
+                ["No shortcuts, no luck, just the long way round","Same kid, same hunger, I'm not slowing down"]],
+        night: [["Let the night take it, let it all go","I'll be alright when the morning shows"],
+                ["Low in the dark, low in the tone","City asleep and I'm still on my own"]]
+      }
+    },
+    ar: {
+      name:'Arabic',
+      moods:[['flex','فلوس وهيبة'],['love','حب'],['grind','تعب وشغل'],['night','ليل']],
+      verse: {
+        flex: [
+          ["فلوسي في البنك والكلام بعيد","بيتكلموا عليا وأنا في مكان جديد"],
+          ["عربيتي بتعرف طريقها لوحدها","واللي معايا مفيش حاجة بيمنعها"],
+          ["بص في عيني هتلاقي الحكاية","مش كلام على النت ولا في البداية"],
+          ["اللي بيتعب يستاهل يوصل","وأنا مش هستنى حد يقولي كمّل"]
+        ],
+        love: [
+          ["لو الدنيا ضدي أنا معاك","ولو الكل سابني هفضل وراك"],
+          ["كل اللي جواك قوله بصراحة","أنا سامعك ومش هزعل من حاجة"],
+          ["بص في عيني وشوف اللي فيها","مش محتاج كلام عشان تحس بيها"],
+          ["مش هجري منك لو الدنيا اتقلبت","هفضل جانبك لحد ما تتظبط"]
+        ],
+        grind: [
+          ["بشتغل من الفجر لحد ما الليل يطول","والرقم بيكبر وأنا لسه أقول"],
+          ["مفيش حد ساعدني، جبتها بإيديا","والتعب اللي شفته بقى حكايتي"],
+          ["مش هقف لحد ما أوصل لفوق","ولو وقعت هقوم وأكمل الشوق"],
+          ["مش هنسى مين كان معايا في الضيق","ولا هنسى مين سابني في الطريق"]
+        ],
+        night: [
+          ["الليل طويل وأنا صاحي لوحدي","بكتب كلامي وأنا مش لاقي حدي"],
+          ["المدينة نايمة وأنا لسه صاحي","بحسب اللي فات واللي جاي تاني"],
+          ["مفيش حد بيسأل عني ولا بيتصل","والكلام اللي جوايا مش بيتحل"],
+          ["بكتب اللي جوايا وأنا ساكت","والصوت اللي جوايا مش هسكته"]
+        ]
+      },
+      hook: {
+        flex: [["بنعمل ومش بنقول","اللي شاف بعينه يعرف الحصول"],
+               ["كل ما يزيد الحمل أنا أشد","واللي بيسيب الباب بيدخلش بعد"]],
+        love: [["إنت اللي جنبي في كل حال","وإنت اللي بيفهم من غير سؤال"],
+               ["كل اللي عايزه إنك تكون جنبي","وأنا هديك الدنيا وأكتر من قلبي"]],
+        grind: [["شغل شغل لحد ما نوصل","ومش هنسيب الحلم ده يحصل"],
+                ["تعبان بس مبسوط، ده الفرق بينا","واللي بيسيب في النص مش زينا"]],
+        night: [["الليل طويل وأنا صاحي","بستنى الصبح يجي ويطفي جراحي"],
+                ["سايب الدنيا تجري وأنا مكاني","بكتب كلامي وأنا مش شايف تاني"]]
+      }
+    }
+  };
+
+  var ly = { lang:'en', mood:'flex' };
+
+  function shuffled(a) {
+    var b = a.slice();
+    for (var i = b.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = b[i]; b[i] = b[j]; b[j] = t; }
+    return b;
+  }
+
+  function writeLyrics() {
+    var L = LY[ly.lang], v = L.verse[ly.mood] || [], h = L.hook[ly.mood] || [];
+    if (!v.length) return '';
+    var vs = shuffled(v).slice(0, 4), out = [];
+    out.push('HOOK');
+    h.forEach(function (c) { out.push(c[0]); out.push(c[1]); });
+    out.push('');
+    out.push('VERSE');
+    vs.forEach(function (c) { out.push(c[0]); out.push(c[1]); });
+    var txt = out.join('\n');
+    el('lyout').textContent = txt;
+    return txt;
+  }
+
+  function renderLy() {
+    var lg = el('lylang'); lg.innerHTML = '';
+    [['en','English'],['ar','\u0639\u0631\u0628\u064a']].forEach(function (x) {
+      var b = document.createElement('button');
+      b.textContent = x[1];
+      if (ly.lang === x[0]) b.className = 'on';
+      b.onclick = function () { ly.lang = x[0]; ly.mood = LY[x[0]].moods[0][0]; renderLy(); };
+      lg.appendChild(b);
+    });
+    var md = el('lymood'); md.innerHTML = '';
+    LY[ly.lang].moods.forEach(function (m) {
+      var b = document.createElement('button');
+      b.className = 'chip' + (ly.mood === m[0] ? ' on' : '');
+      b.textContent = m[1];
+      b.onclick = function () { ly.mood = m[0]; renderLy(); };
+      md.appendChild(b);
+    });
+  }
+
+  el('lygo').onclick = function () { writeLyrics(); };
+  el('lycopy').onclick = function () {
+    var t = el('lyout').textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(function () { say('Lyrics copied.', false); },
+        function () { say('Could not copy. Select the text and copy it.', true); });
+    } else { say('Select the text and copy it.', true); }
+  };
+  renderLy();
+
+  window.__at = { B: B, BEATS: BEATS, state: state, LY: LY, ly: ly, writeLyrics: writeLyrics, playBeat: playBeat, stopBeat: stopBeat, params: params, keyLabel: keyLabel };
+  build();
+})();
+</script>
+
+<script>
+// Only runs with ?selftest=1 (worklet path) or ?selftest=sp (fallback path).
+if (location.search.indexOf('selftest') >= 0) {
+  (async function () {
+    var out = { mode: location.search.indexOf('sp') >= 0 ? 'script' : 'worklet' };
+    try {
+      var off = new OfflineAudioContext(2, 48000 * 3, 48000);
+      var P = { type:'params', key:0, scaleSet:[1,0,1,0,1,1,0,1,0,1,0,1], strength:1, mix:1, width:0, formant:0, drive:0, tauMs:3 };
+      var osc = off.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 226;
+      if (out.mode === 'worklet') {
+        var u = URL.createObjectURL(new Blob([WORKLET_SRC], { type:'application/javascript' }));
+        await off.audioWorklet.addModule(u);
+        out.worklet = 'ok';
+        var nd = new AudioWorkletNode(off, 'autotune', { numberOfInputs:1, numberOfOutputs:1, outputChannelCount:[2],
+          channelCount:1, channelCountMode:'explicit', processorOptions: P });
+        out.node = 'ok';
+        osc.connect(nd); nd.connect(off.destination);
+      } else {
+        var d = createDsp(48000); d.setParams(P);
+        var spn = off.createScriptProcessor(1024, 1, 2);
+        spn.onaudioprocess = function (ev) {
+          d.process(ev.inputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1), ev.inputBuffer.length);
+        };
+        out.node = 'scriptprocessor';
+        osc.connect(spn); spn.connect(off.destination);
+      }
+      osc.start();
+      var buf = await off.startRendering();
+      var ch = buf.getChannelData(0), sr = buf.sampleRate, start = ch.length - sr;
+      var c = 0, first = -1, last = -1;
+      for (var i = start + 1; i < ch.length; i++) {
+        if (ch[i-1] < 0 && ch[i] >= 0) {
+          var t = i - 1 + (-ch[i-1]) / (ch[i] - ch[i-1]);
+          if (first < 0) first = t; last = t; c++;
+        }
+      }
+      out.hz = c > 1 ? Math.round((c - 1) * sr / (last - first) * 100) / 100 : 0;
+      out.expect = 220;
+    } catch (e) { out.err = e.name + ': ' + e.message; }
+    out.secure = window.isSecureContext;
+    out.micAllowed = (document.permissionsPolicy || document.featurePolicy).allowsFeature('microphone');
+    var div = document.createElement('div'); div.id = 'selftest'; div.textContent = JSON.stringify(out);
+    document.body.appendChild(div);
+  })();
+}
+</script>
+</body>
+</html>
