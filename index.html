@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12100f">
+<title>Live autotune</title>
+<style>
+  :root { --ink:#f3efec; --ink2:#a49d98; --bg:#12100f; --panel:#1d1a18; --line:#332e2b; --teal:#73a89a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); }
+  body { font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    padding:18px 16px calc(28px + env(safe-area-inset-bottom)); max-width:560px; margin:0 auto; -webkit-text-size-adjust:100%; }
+  h1 { font-size:26px; line-height:1.15; margin:0 0 6px; letter-spacing:-0.02em; }
+  p { margin:0 0 12px; color:var(--ink2); }
+  .hint { font-size:13px; }
+  section { margin:22px 0 0; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink2); font-weight:600; margin:0 0 10px; }
+  button { font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; cursor:pointer; }
+  button:active { transform:scale(0.99); }
+  .primary { background:var(--ink); color:#17140f; border-color:var(--ink); font-weight:600; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .readout { display:flex; align-items:baseline; gap:8px; padding:11px 13px; border:1px solid var(--line); border-radius:10px; min-height:46px; flex:1 1 190px; }
+  .readout span.k { font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink2); }
+  .readout span.v { font-size:19px; font-weight:600; font-variant-numeric:tabular-nums; min-width:2.4em; }
+  .readout span.t { color:var(--teal); }
+  .chips { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .chip { text-align:left; padding:11px 12px; }
+  .chip b { display:block; font-size:14px; font-weight:600; }
+  .chip i { display:block; font-style:normal; font-size:12px; color:var(--ink2); margin-top:2px; }
+  .chip.on { border-color:var(--teal); box-shadow:inset 0 0 0 1px var(--teal); }
+  .keys { display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; }
+  .keys button { padding:11px 0; font-size:14px; }
+  .keys button.on, .scales button.on { background:var(--teal); border-color:var(--teal); color:#0f1513; font-weight:600; }
+  .scales { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+  .scales button { padding:11px 4px; font-size:13px; }
+  .slider { margin-bottom:14px; }
+  .slider .top { display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px; }
+  .slider .top span:last-child { color:var(--ink2); }
+  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:28px; background:transparent; margin:0; }
+  input[type=range]::-webkit-slider-runnable-track { height:3px; background:var(--line); border-radius:2px; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:26px; height:26px; border-radius:50%; background:var(--ink); margin-top:-11.5px; }
+  input[type=range]::-moz-range-track { height:3px; background:var(--line); border-radius:2px; }
+  input[type=range]::-moz-range-thumb { width:26px; height:26px; border:0; border-radius:50%; background:var(--ink); }
+  .msg { border-left:2px solid var(--line); padding-left:12px; font-size:13px; color:var(--ink2); }
+  .msg.bad { border-color:#ed313e; color:#f5b6ba; }
+  audio { width:100%; margin-top:10px; }
+  a.save { display:inline-block; text-decoration:none; border:1px solid var(--line); border-radius:10px; padding:12px 14px; color:var(--ink); }
+  footer { margin-top:26px; font-size:12px; color:var(--ink2); line-height:1.5; }
+</style>
+</head>
+<body>
+<h1>Live autotune</h1>
+<p>Press Start, allow the microphone, and sing. Your voice is tuned to the key and scale you pick, on this page, with nothing to install.</p>
+
+<section>
+  <div class="row">
+    <button id="start" class="primary">Start the mic</button>
+    <div class="readout">
+      <span class="k">You sing</span><span class="v" id="heard">&ndash;</span>
+      <span class="k">to</span><span class="v t" id="aimed">&ndash;</span>
+      <span class="k" id="cents"></span>
+    </div>
+  </div>
+  <p class="hint" id="note" style="margin-top:10px">Android Chrome asks for the microphone the first time. Press Allow, then sing. Wear headphones so the speaker does not feed back into the mic.</p>
+</section>
+
+<section>
+  <h2>Character</h2>
+  <div class="chips" id="presets"></div>
+  <p class="hint" style="margin-top:10px">A preset sets every control below. Move any slider and you are on your own setting.</p>
+</section>
+
+<section><h2>Key</h2><div class="keys" id="keys"></div></section>
+<section><h2>Scale</h2><div class="scales" id="scales"></div></section>
+<section><h2>The tuning</h2><div id="sliders"></div></section>
+
+<section>
+  <h2>Record</h2>
+  <div class="row">
+    <button id="rec" class="primary">Record</button>
+    <a id="save" class="save" style="display:none" download="autotune.webm">Save file</a>
+    <button id="share" style="display:none">Share</button>
+  </div>
+  <audio id="player" controls style="display:none"></audio>
+  <p class="hint" style="margin-top:8px">Recording keeps the tuned sound, the same one in your headphones.</p>
+</section>
+
+<footer>
+  A pitch tracker follows your note about twenty times a second. The shifter reads your voice back at the speed that lands it on the nearest note in the scale, and slips the read point back by one period of the note each time it drifts, so the seam falls where the waveform repeats. That is why it sounds like a machine tuning you, and why a whisper or a very low note can confuse it. Nothing is uploaded: the audio never leaves your phone.
+</footer>
+
+<script>
+// The whole DSP, shared by the AudioWorklet and the ScriptProcessor fallback.
+// Self-contained on purpose: its source is turned back into text for the worklet.
+function createDsp(sr) {
+  var ringSize = 16384, mask = ringSize - 1;
+  var ring = new Float32Array(ringSize);
+  var wi = 0, n = 0;
+  var D = 640, DD = 900;
+  var drift1 = 0, drift2 = 0, period = 200, wrap = 200;
+  var key = 0, scaleSet = [1,0,1,0,1,1,0,1,0,1,0,1];
+  var strength = 1, mix = 1, width = 0, formant = 0, drive = 0, tauMs = 6;
+  var cents = 0, targetCents = 0, voiced = false, freq = 0, midiF = 0, targetMidi = 0, lastTarget = null;
+  var decLen = 960, dec = new Float32Array(decLen), decW = 0, decPh = 0, decAcc = 0, detN = 0;
+  var scratch = new Float32Array(decLen), nsdf = new Float32Array(400);
+  var stages = [{ f:520, q:4.5, g:7 }, { f:1450, q:5, g:5 }, { f:2600, q:6, g:4 }];
+  var fcoef = [], stateL = [], stateR = [];
+  var sinceReport = 0;
+  for (var s = 0; s < 3; s++) { stateL.push([0,0,0,0]); stateR.push([0,0,0,0]); }
+
+  function buildFormants() {
+    var sc = Math.pow(2, formant / 1200);
+    fcoef = [];
+    for (var i = 0; i < stages.length; i++) {
+      var st = stages[i];
+      var f = Math.min(st.f * sc, sr * 0.45);
+      var A = Math.pow(10, st.g / 40), w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * st.q);
+      var b0 = 1 + al * A, b1 = -2 * Math.cos(w), b2 = 1 - al * A;
+      var a0 = 1 + al / A, a1 = -2 * Math.cos(w), a2 = 1 - al / A;
+      fcoef.push([b0/a0, b1/a0, b2/a0, a1/a0, a2/a0]);
+    }
+  }
+  buildFormants();
+
+  function setParams(p) {
+    if (!p) return;
+    if (p.key != null) key = p.key;
+    if (p.scaleSet) scaleSet = p.scaleSet;
+    if (p.strength != null) strength = p.strength;
+    if (p.mix != null) mix = p.mix;
+    if (p.width != null) width = p.width;
+    if (p.drive != null) drive = p.drive;
+    if (p.tauMs != null) tauMs = p.tauMs;
+    if (p.formant != null) { formant = p.formant; buildFormants(); }
+  }
+
+  function detect() {
+    var len = 640, maxLag = 300, minLag = 24, decSr = sr * 0.5;
+    var x = scratch, i, tau;
+    for (i = 0; i < decLen; i++) x[i] = dec[(decW + i) % decLen];
+    var p0 = 0;
+    for (i = 0; i < len; i++) p0 += x[i] * x[i];
+    if (p0 < 1e-7) { voiced = false; freq = 0; return; }
+    var pt = p0, best = -1;
+    for (tau = minLag; tau <= maxLag; tau++) {
+      var r = 0;
+      for (i = 0; i < len; i++) r += x[i] * x[i + tau];
+      var m = p0 + pt;
+      nsdf[tau] = m > 1e-9 ? (2 * r) / m : 0;
+      if (nsdf[tau] > best) best = nsdf[tau];
+      pt = pt - x[tau] * x[tau] + x[tau + len] * x[tau + len];
+    }
+    if (best < 0.55) { voiced = false; freq = 0; return; }
+    var threshold = best * 0.88, pick = -1;
+    for (tau = minLag + 1; tau < maxLag; tau++) {
+      if (nsdf[tau] >= threshold && nsdf[tau] >= nsdf[tau - 1] && nsdf[tau] >= nsdf[tau + 1]) { pick = tau; break; }
+    }
+    if (pick < 0) { voiced = false; freq = 0; return; }
+    var y0 = nsdf[pick - 1], y1 = nsdf[pick], y2 = nsdf[pick + 1];
+    var denom = 2 * (2 * y1 - y0 - y2);
+    var shift = denom !== 0 ? (y2 - y0) / denom : 0;
+    if (shift > 1) shift = 1; if (shift < -1) shift = -1;
+    var tauF = pick + shift;
+    freq = decSr / tauF;
+    midiF = 69 + 12 * Math.log(freq / 440) / Math.LN2;
+    voiced = true;
+    var m2 = midiF, centre = Math.round(m2), bestNote = centre, bestDist = 1e9, d2;
+    for (d2 = -6; d2 <= 6; d2++) {
+      var cand = centre + d2, pc = ((cand - key) % 12 + 12) % 12;
+      if (scaleSet[pc]) {
+        var dist = Math.abs(cand - m2);
+        if (dist < bestDist - 1e-9) { bestDist = dist; bestNote = cand; }
+      }
+    }
+    if (lastTarget != null) {
+      var lpc = ((lastTarget - key) % 12 + 12) % 12, ld = Math.abs(lastTarget - m2);
+      if (scaleSet[lpc] && ld <= bestDist + 0.12) { bestNote = lastTarget; bestDist = ld; }
+    }
+    lastTarget = bestNote;
+    period = sr / freq;
+    var mult = Math.max(1, Math.round(240 / period));
+    wrap = Math.max(64, Math.round(mult * period));
+    targetMidi = bestNote;
+    targetCents = (bestNote - m2) * 100 * strength;
+    if (targetCents > 100) targetCents = 100;
+    if (targetCents < -100) targetCents = -100;
+  }
+
+  function process(inp, outL, outR, N) {
+    var aC = 1 - Math.exp(-1 / (Math.max(1, tauMs) * 0.001 * sr));
+    var i;
+    for (i = 0; i < N; i++) {
+      var x = inp ? inp[i] : 0;
+      ring[wi] = x;
+      wi = (wi + 1) & mask;
+      decAcc += x; decPh++;
+      if (decPh >= 2) { dec[decW] = decAcc * 0.5; decW = (decW + 1) % decLen; decAcc = 0; decPh = 0; }
+      detN++;
+      if (detN >= 512) { detN = 0; detect(); }
+      if (!voiced) targetCents = 0;
+      cents += (targetCents - cents) * aC;
+      var baseRatio = Math.exp((cents / 1200) * Math.LN2);
+      var det = width * 8;
+      var r1 = baseRatio * Math.exp((det / 1200) * Math.LN2);
+      var r2 = baseRatio * Math.exp((-det / 1200) * Math.LN2);
+      drift1 += 1 - r1;
+      if (drift1 >= wrap) drift1 -= wrap; else if (drift1 <= -wrap) drift1 += wrap;
+      drift2 += 1 - r2;
+      if (drift2 >= wrap) drift2 -= wrap; else if (drift2 <= -wrap) drift2 += wrap;
+      var q1 = n - D - drift1, i1 = Math.floor(q1), fr = q1 - i1; i1 &= mask;
+      var g1 = ring[i1] * (1 - fr) + ring[(i1 + 1) & mask] * fr;
+      var q2 = n - D - drift2, i2 = Math.floor(q2); fr = q2 - i2; i2 &= mask;
+      var g2 = ring[i2] * (1 - fr) + ring[(i2 + 1) & mask] * fr;
+      var dry = ring[(n - DD) & mask];
+      var wW = 0.5 + 0.5 * width;
+      var dryG = 1 - mix;
+      var l = dry * dryG + (g1 * wW + g2 * (1 - wW)) * mix;
+      var r = dry * dryG + (g1 * (1 - wW) + g2 * wW) * mix;
+      for (var s2 = 0; s2 < 3; s2++) {
+        var c = fcoef[s2], sl = stateL[s2];
+        var yl = c[0] * l + c[1] * sl[0] + c[2] * sl[1] - c[3] * sl[2] - c[4] * sl[3];
+        sl[1] = sl[0]; sl[0] = l; sl[3] = sl[2]; sl[2] = yl; l = yl;
+        var sr2 = stateR[s2];
+        var yr = c[0] * r + c[1] * sr2[0] + c[2] * sr2[1] - c[3] * sr2[2] - c[4] * sr2[3];
+        sr2[1] = sr2[0]; sr2[0] = r; sr2[3] = sr2[2]; sr2[2] = yr; r = yr;
+      }
+      if (drive > 0.001) {
+        var g = 1 + drive * 9, inv = 1 / Math.tanh(g);
+        l = Math.tanh(g * l) * inv; r = Math.tanh(g * r) * inv;
+      }
+      outL[i] = l;
+      if (outR) outR[i] = r;
+      n++;
+    }
+    sinceReport += N;
+    if (sinceReport >= 2048) {
+      sinceReport = 0;
+      return { freq: voiced ? freq : 0, midi: voiced ? midiF : 0, target: voiced ? targetMidi : 0, cents: cents };
+    }
+    return null;
+  }
+
+  return { setParams: setParams, process: process };
+}
+</script>
+
+<script>
+var WORKLET_SRC = 'var createDsp = ' + createDsp.toString() + ';\n' +
+  'class AutotuneProcessor extends AudioWorkletProcessor {\n' +
+  '  constructor(o) { super(); this.d = createDsp(sampleRate); if (o && o.processorOptions) this.d.setParams(o.processorOptions);\n' +
+  '    this.port.onmessage = (e) => { if (e.data && e.data.type === "params") this.d.setParams(e.data); }; }\n' +
+  '  process(inputs, outputs) {\n' +
+  '    var inp = inputs[0] && inputs[0][0] ? inputs[0][0] : null;\n' +
+  '    var L = outputs[0][0], R = outputs[0].length > 1 ? outputs[0][1] : outputs[0][0];\n' +
+  '    var m = this.d.process(inp, L, R, L.length);\n' +
+  '    if (m) this.port.postMessage(m);\n' +
+  '    return true;\n' +
+  '  }\n' +
+  '}\n' +
+  'registerProcessor("autotune", AutotuneProcessor);\n';
+</script>
+
+<script>
+(function () {
+  var KEYS = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  var SCALES = [
+    { id:'major', name:'Major', set:[1,0,1,0,1,1,0,1,0,1,0,1] },
+    { id:'minor', name:'Minor', set:[1,0,1,1,0,1,0,1,1,0,1,0] },
+    { id:'chromatic', name:'Chromatic', set:[1,1,1,1,1,1,1,1,1,1,1,1] }
+  ];
+  var PRESETS = [
+    { id:'travis', name:'Travis Scott', note:'Hard, dark and wide, with grit', p:{strength:100,speed:100,mix:100,formant:-140,width:85,drive:45} },
+    { id:'tpain', name:'T-Pain', note:'Hard, bright, instant snap', p:{strength:100,speed:100,mix:100,formant:40,width:25,drive:15} },
+    { id:'future', name:'Future', note:'Hard tune that glides between notes', p:{strength:100,speed:16,mix:100,formant:-60,width:55,drive:30} },
+    { id:'clean', name:'Clean', note:'Gentle correction, mostly you', p:{strength:45,speed:35,mix:65,formant:0,width:15,drive:0} }
+  ];
+  var state = { key:0, scale:'minor', preset:'future', p:Object.assign({}, PRESETS[2].p) };
+  var ctx = null, node = null, sp = null, dsp = null, mic = null, srcNode = null, recDest = null, rec = null, chunks = [], clip = null, timer = null, t0 = 0;
+
+  var opaque = true;
+  try {
+    opaque = (location.origin === 'null') || (window.origin === 'null') ||
+      location.protocol === 'file:' || location.protocol === 'content:';
+  } catch (e) { opaque = true; }
+  var noLink = !window.isSecureContext || opaque || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia;
+
+  function el(id) { return document.getElementById(id); }
+  function tau(speed) { return 3 + (100 - speed) * 1.1; }
+  function scaleSet() {
+    for (var i = 0; i < SCALES.length; i++) if (SCALES[i].id === state.scale) return SCALES[i].set;
+    return SCALES[0].set;
+  }
+  function params() {
+    return { type:'params', key:state.key, scaleSet:scaleSet(), strength:state.p.strength/100, mix:state.p.mix/100,
+      width:state.p.width/100, formant:state.p.formant, drive:state.p.drive/100, tauMs:tau(state.p.speed) };
+  }
+  function push() { if (node) node.port.postMessage(params()); else if (dsp) dsp.setParams(params()); }
+  function noteName(midi) {
+    if (!midi) return '\u2013';
+    var r = Math.round(midi), pc = ((r % 12) + 12) % 12, oct = Math.floor(r / 12) - 1;
+    return KEYS[pc] + oct;
+  }
+  function onPitch(d) {
+    el('heard').textContent = d.freq > 0 ? noteName(d.midi) : '\u2013';
+    el('aimed').textContent = d.freq > 0 ? noteName(d.target) : '\u2013';
+    var c = d.freq > 0 ? Math.round((d.target - d.midi) * 100) : 0;
+    el('cents').textContent = d.freq > 0 ? (c > 0 ? '+' + c : c) + ' cents' : '';
+  }
+  function say(text, bad) {
+    var n = el('note');
+    n.textContent = text;
+    n.className = bad ? 'msg bad' : 'msg';
+  }
+
+  function build() {
+    var pk = el('presets'); pk.innerHTML = '';
+    PRESETS.forEach(function (pr) {
+      var b = document.createElement('button');
+      b.className = 'chip' + (state.preset === pr.id ? ' on' : '');
+      b.innerHTML = '<b></b><i></i>';
+      b.firstChild.textContent = pr.name;
+      b.lastChild.textContent = pr.note;
+      b.onclick = function () { state.preset = pr.id; state.p = Object.assign({}, pr.p); build(); push(); };
+      pk.appendChild(b);
+    });
+    var ks = el('keys'); ks.innerHTML = '';
+    KEYS.forEach(function (nm, i) {
+      var b = document.createElement('button');
+      b.textContent = nm;
+      if (state.key === i) b.className = 'on';
+      b.onclick = function () { state.key = i; build(); push(); };
+      ks.appendChild(b);
+    });
+    var sc = el('scales'); sc.innerHTML = '';
+    SCALES.forEach(function (s) {
+      var b = document.createElement('button');
+      b.textContent = s.name;
+      if (state.scale === s.id) b.className = 'on';
+      b.onclick = function () { state.scale = s.id; build(); push(); };
+      sc.appendChild(b);
+    });
+    var SL = [
+      ['strength','Strength',0,100,function(v){return v+'%';}],
+      ['speed','Speed',0,100,function(v){return v>85?'instant':v>45?'quick':v>15?'gliding':'slow slide';}],
+      ['mix','Mix',0,100,function(v){return v===0?'dry':v===100?'full effect':v+'% effect';}],
+      ['formant','Formant',-400,400,function(v){return v===0?'natural':v<0?'deeper':'brighter';}],
+      ['width','Width',0,100,function(v){return v===0?'mono':v<40?'narrow':v<80?'wide':'very wide';}],
+      ['drive','Drive',0,100,function(v){return v===0?'clean':v<35?'warm':v<70?'gritty':'distorted';}]
+    ];
+    var box = el('sliders'); box.innerHTML = '';
+    SL.forEach(function (d) {
+      var wrap = document.createElement('div'); wrap.className = 'slider';
+      var top = document.createElement('div'); top.className = 'top';
+      var l = document.createElement('span'); l.textContent = d[1];
+      var v = document.createElement('span'); v.textContent = d[4](state.p[d[0]]);
+      top.appendChild(l); top.appendChild(v);
+      var inp = document.createElement('input');
+      inp.type = 'range'; inp.min = d[2]; inp.max = d[3]; inp.value = state.p[d[0]];
+      inp.oninput = function () {
+        state.p[d[0]] = Number(inp.value);
+        state.preset = '';
+        v.textContent = d[4](state.p[d[0]]);
+        push();
+        var chips = el('presets').children;
+        for (var i = 0; i < chips.length; i++) chips[i].className = 'chip';
+      };
+      wrap.appendChild(top); wrap.appendChild(inp);
+      box.appendChild(wrap);
+    });
+  }
+
+  function fail(e) {
+    var msg = (e && e.message) || 'The microphone did not open.';
+    if (e && e.name === 'NotAllowedError') msg = 'The microphone was blocked. Allow it in the browser prompt, then press Start again.';
+    if (e && e.name === 'NotFoundError') msg = 'No microphone was found on this device.';
+    if (e && e.name === 'NotReadableError') msg = 'Another app is using the microphone. Close it and press Start again.';
+    say(msg, true);
+    el('start').textContent = 'Start the mic';
+    el('start').className = 'primary';
+  }
+
+  var forceSp = location.search.indexOf('sp=1') >= 0;
+
+  function start() {
+    if (noLink) { say('This page has to be opened from a link, not as a file. Open the web address instead.', true); return; }
+    var Ctor = window.AudioContext || window.webkitAudioContext;
+    ctx = new Ctor({ latencyHint:'interactive' });
+    var useWorklet = false;
+    try { useWorklet = !forceSp && !!ctx.audioWorklet && !!window.AudioWorkletNode; } catch (e) { useWorklet = false; }
+
+    function attach() {
+      recDest = ctx.createMediaStreamDestination();
+      analyserTap();
+      return navigator.mediaDevices.getUserMedia({ audio: {
+        echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1 } });
+    }
+    var analyser = null;
+    function analyserTap() {
+      analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
+    }
+
+    function fallback(reason) {
+      dsp = createDsp(ctx.sampleRate);
+      dsp.setParams(params());
+      sp = ctx.createScriptProcessor(1024, 1, 2);
+      sp.onaudioprocess = function (ev) {
+        var m = dsp.process(ev.inputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1), ev.inputBuffer.length);
+        if (m) onPitch(m);
+      };
+      sp.connect(ctx.destination);
+      sp.connect(analyser);
+      sp.connect(recDest);
+      if (reason) say('Running the slower audio path on this browser.', false);
+    }
+
+    function go() {
+      return attach().then(function (stream) {
+        mic = stream;
+        srcNode = ctx.createMediaStreamSource(stream);
+        srcNode.connect(node || sp);
+        if (ctx.state === 'suspended') ctx.resume();
+        el('start').textContent = 'Stop';
+        el('start').className = '';
+        el('start').onclick = stop;
+      });
+    }
+
+    if (!useWorklet) {
+      recDest = ctx.createMediaStreamDestination();
+      analyserTap();
+      fallback(ctx.audioWorklet ? 'worklet turned off' : 'no audio worklet on this origin');
+      go().catch(fail);
+      return;
+    }
+
+    var setup;
+    try {
+    var url = URL.createObjectURL(new Blob([WORKLET_SRC], { type:'application/javascript' }));
+    setup = ctx.audioWorklet.addModule(url).then(function () {
+      node = new AudioWorkletNode(ctx, 'autotune', {
+        numberOfInputs:1, numberOfOutputs:1, outputChannelCount:[2],
+        channelCount:1, channelCountMode:'explicit', processorOptions: params()
+      });
+      node.port.onmessage = function (ev) { onPitch(ev.data); };
+      node.connect(ctx.destination);
+    }).catch(function (e) {
+      if (node) { try { node.disconnect(); } catch (err) {} node = null; }
+      recDest = ctx.createMediaStreamDestination();
+      analyserTap();
+      fallback('worklet failed: ' + ((e && e.message) || e));
+    });
+    } catch (e) {
+      if (node) { try { node.disconnect(); } catch (err) {} node = null; }
+      recDest = ctx.createMediaStreamDestination();
+      analyserTap();
+      fallback('worklet unavailable: ' + ((e && e.message) || e));
+      setup = Promise.resolve();
+    }
+    setup.then(go).catch(fail);
+  }
+
+  function stop() {
+    if (srcNode) { srcNode.disconnect(); srcNode = null; }
+    if (mic) { mic.getTracks().forEach(function (t) { t.stop(); }); mic = null; }
+    if (node) { node.disconnect(); node = null; }
+    if (sp) { sp.disconnect(); sp.onaudioprocess = null; sp = null; dsp = null; }
+    if (ctx) { ctx.close(); ctx = null; }
+    el('heard').textContent = '\u2013'; el('aimed').textContent = '\u2013'; el('cents').textContent = '';
+    el('start').textContent = 'Start the mic';
+    el('start').className = 'primary';
+    el('start').onclick = start;
+    say('Microphone stopped.', false);
+  }
+
+  el('start').onclick = start;
+  if (noLink) say('This page has to be opened from a link, not as a file. Open the web address instead.', true);
+
+  el('rec').onclick = function () {
+    if (rec && rec.state === 'recording') {
+      rec.stop(); clearInterval(timer);
+      el('rec').textContent = 'Record'; el('rec').className = 'primary';
+      return;
+    }
+    if (!recDest) { say('Start the mic first.', true); return; }
+    var types = ['audio/webm;codecs=opus','audio/webm','audio/mp4'], type = '';
+    for (var i = 0; i < types.length; i++) if (window.MediaRecorder && MediaRecorder.isTypeSupported(types[i])) { type = types[i]; break; }
+    chunks = [];
+    try { rec = type ? new MediaRecorder(recDest.stream, { mimeType:type }) : new MediaRecorder(recDest.stream); }
+    catch (e) { say(e.message, true); return; }
+    rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    rec.onstop = function () {
+      var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      if (clip) URL.revokeObjectURL(clip);
+      clip = URL.createObjectURL(blob);
+      var pl = el('player'); pl.src = clip; pl.style.display = 'block';
+      var a = el('save');
+      a.href = clip;
+      a.download = 'autotune.' + ((rec.mimeType || '').indexOf('mp4') >= 0 ? 'm4a' : 'webm');
+      a.style.display = 'inline-block';
+      el('share').style.display = 'inline-block';
+    };
+    rec.start();
+    t0 = Date.now();
+    el('rec').textContent = 'Stop'; el('rec').className = '';
+    timer = setInterval(function () { el('rec').textContent = 'Stop (' + Math.round((Date.now() - t0) / 1000) + 's)'; }, 500);
+  };
+
+  el('share').onclick = function () {
+    if (!clip) return;
+    fetch(clip).then(function (r) { return r.blob(); }).then(function (b) {
+      var f = new File([b], 'autotune.webm', { type: b.type || 'audio/webm' });
+      if (navigator.canShare && navigator.canShare({ files:[f] })) return navigator.share({ files:[f], title:'Autotune take' });
+      say('This browser cannot share the file. Use Save.', true);
+    }).catch(function () { say('Share was cancelled.', false); });
+  };
+
+  build();
+})();
+</script>
+
+<script>
+// Only runs with ?selftest=1 (worklet path) or ?selftest=sp (fallback path).
+if (location.search.indexOf('selftest') >= 0) {
+  (async function () {
+    var out = { mode: location.search.indexOf('sp') >= 0 ? 'script' : 'worklet' };
+    try {
+      var off = new OfflineAudioContext(2, 48000 * 3, 48000);
+      var P = { type:'params', key:0, scaleSet:[1,0,1,0,1,1,0,1,0,1,0,1], strength:1, mix:1, width:0, formant:0, drive:0, tauMs:3 };
+      var osc = off.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 226;
+      if (out.mode === 'worklet') {
+        var u = URL.createObjectURL(new Blob([WORKLET_SRC], { type:'application/javascript' }));
+        await off.audioWorklet.addModule(u);
+        out.worklet = 'ok';
+        var nd = new AudioWorkletNode(off, 'autotune', { numberOfInputs:1, numberOfOutputs:1, outputChannelCount:[2],
+          channelCount:1, channelCountMode:'explicit', processorOptions: P });
+        out.node = 'ok';
+        osc.connect(nd); nd.connect(off.destination);
+      } else {
+        var d = createDsp(48000); d.setParams(P);
+        var spn = off.createScriptProcessor(1024, 1, 2);
+        spn.onaudioprocess = function (ev) {
+          d.process(ev.inputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1), ev.inputBuffer.length);
+        };
+        out.node = 'scriptprocessor';
+        osc.connect(spn); spn.connect(off.destination);
+      }
+      osc.start();
+      var buf = await off.startRendering();
+      var ch = buf.getChannelData(0), sr = buf.sampleRate, start = ch.length - sr;
+      var c = 0, first = -1, last = -1;
+      for (var i = start + 1; i < ch.length; i++) {
+        if (ch[i-1] < 0 && ch[i] >= 0) {
+          var t = i - 1 + (-ch[i-1]) / (ch[i] - ch[i-1]);
+          if (first < 0) first = t; last = t; c++;
+        }
+      }
+      out.hz = c > 1 ? Math.round((c - 1) * sr / (last - first) * 100) / 100 : 0;
+      out.expect = 220;
+    } catch (e) { out.err = e.name + ': ' + e.message; }
+    out.secure = window.isSecureContext;
+    out.micAllowed = (document.permissionsPolicy || document.featurePolicy).allowsFeature('microphone');
+    var div = document.createElement('div'); div.id = 'selftest'; div.textContent = JSON.stringify(out);
+    document.body.appendChild(div);
+  })();
+}
+</script>
+</body>
+</html>
